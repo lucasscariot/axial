@@ -42,3 +42,6 @@ export const IconSort = ({ dir, ...p }: SVGProps<SVGSVGElement> & { dir: 1 | -1 
 export const IconChevron = ({ dir, ...p }: SVGProps<SVGSVGElement> & { dir: "left" | "right" | "down" }) => (
   <svg {...base(p)}><path d={dir === "left" ? "m9.75 4-4 4 4 4" : dir === "right" ? "m6.25 4 4 4-4 4" : "m4.5 6.25 3.5 3.5 3.5-3.5"} /></svg>
 );
+export const IconSearch = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base(p)}><circle cx="7" cy="7" r="4.25" /><path d="m10.25 10.25 3.25 3.25" /></svg>
+);

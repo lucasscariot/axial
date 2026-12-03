@@ -7,7 +7,7 @@ import { KpiTile } from "./tiles/Kpi";
 import { ChartTile } from "./tiles/Chart";
 import { PanelsChart, panelHeight, usesPanels } from "./tiles/Panels";
 import { FunnelTile } from "./tiles/Funnel";
-import { TableTile } from "./tiles/Table";
+import { TableSearch, TableTile } from "./tiles/Table";
 import { Markdown } from "./tiles/Markdown";
 import { InspectDrawer, type InspectTarget } from "./Inspect";
 import { enterPrintMode, pdfTitle, settle } from "./print";
@@ -287,7 +287,7 @@ export function DashboardPage({ id, meta }: { id: string; meta: Meta | null }) {
             </div>
           </section>
         ) : (
-          <TileFrame key={i} tile={t} def={def} ds={data[t.query]} meta={meta} range={range}
+          <TileFrame key={i} tile={t} def={def} ds={data[t.query]} meta={meta} range={range} printing={printing !== "off"}
             onInspect={() => setInspect({ kind: "latest", dashboardId: def.id, queryId: t.query, filters, requestId: data[t.query]?.data?.request_id ?? data[t.query]?.requestId ?? null })} />
         ))}
       </div>
@@ -321,7 +321,7 @@ function FilterSelect({ label, value, choices, column, followsDates, onChange }:
   );
 }
 
-function TileFrame({ tile, def, ds, meta, range, onInspect }: { tile: Tile; def: DashboardDef; ds?: DS; meta: Meta | null; range: Range; onInspect: () => void }) {
+function TileFrame({ tile, def, ds, meta, range, printing, onInspect }: { tile: Tile; def: DashboardDef; ds?: DS; meta: Meta | null; range: Range; printing: boolean; onInspect: () => void }) {
   const q = def.queries[tile.query];
   const panels = !!q && (tile.type === "line" || tile.type === "bar") && usesPanels(tile, q);
   const height = panels ? panelHeight(tile) : tile.height ?? DEFAULT_HEIGHT[tile.type] ?? 220;
@@ -331,6 +331,7 @@ function TileFrame({ tile, def, ds, meta, range, onInspect }: { tile: Tile; def:
   const faceted = panels && !!tile.facet;
   const slow = !!ds?.data && ds.data.app_ms > getDisplay().slow_tile_ms;
   const [elapsed, setElapsed] = useState(0);
+  const [search, setSearch] = useState("");
   useEffect(() => {
     if (ds?.status !== "loading") return;
     const t = setInterval(() => setElapsed(performance.now() - ds.started), 250);
@@ -353,6 +354,7 @@ function TileFrame({ tile, def, ds, meta, range, onInspect }: { tile: Tile; def:
               {cached ? "cached" : ms(ds.data.app_ms)}
             </span>
           )}
+          {tile.type === "table" && ds?.status === "ok" && !!ds.data?.rows.length && <TableSearch value={search} onChange={setSearch} label={title} />}
           {ds?.data?.truncated && <span className="badge amber" title={`Showing ${ds.data.rows.length} of ${ds.data.total_rows} rows`}>Truncated</span>}
           {live && (
             <button className="icon-btn sm reveal" onClick={onInspect} aria-label={`Inspect ${title}`}
@@ -373,7 +375,8 @@ function TileFrame({ tile, def, ds, meta, range, onInspect }: { tile: Tile; def:
         )}
         {q && ds?.status === "ok" && ds.data && (
           tile.type === "kpi" ? <KpiTile tile={tile} query={q} rows={ds.data.rows} /> :
-          tile.type === "table" ? <TableTile tile={tile} query={q} data={ds.data} /> :
+          // A PDF holds every loaded row: the search is set aside while printing and comes back after.
+          tile.type === "table" ? <TableTile tile={tile} query={q} data={ds.data} search={printing ? "" : search} /> :
           tile.type === "funnel" ? <FunnelTile tile={tile} query={q} rows={ds.data.rows} height={height} /> :
           panels ? <PanelsChart tile={tile} query={q} rows={ds.data.rows} height={height} range={xRange} /> :
           <ChartTile tile={tile} query={q} rows={ds.data.rows} height={height} />
