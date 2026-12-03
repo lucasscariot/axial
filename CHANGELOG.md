@@ -118,6 +118,13 @@ extra runtime file, such as a logo or a DuckDB file. If `axial check` then repor
 `AXIAL_REF` outside `engine:`, change one of the two so they agree. Add `deploy:` to
 `axial.yaml` only if you use `axial deploy`.
 
+## [0.3.4](https://github.com/lucasscariot/axial/compare/v0.3.3...v0.3.4) (2026-12-03)
+
+
+### Features
+
+* **web:** add an expandable search to table tiles ([#36](https://github.com/lucasscariot/axial/issues/36)) ([fab1d5a](https://github.com/lucasscariot/axial/commit/fab1d5a835a7de507507e459d3b3fbfcdb199af8))
+
 ## [0.3.3](https://github.com/lucasscariot/axial/compare/v0.3.2...v0.3.3) (2026-11-24)
 
 
