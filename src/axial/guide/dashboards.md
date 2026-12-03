@@ -36,6 +36,10 @@ kpi 64, charts 200, funnel 260, table 330). With `facet`, `height` is the height
 panel (default 140, or 100 per lane with `lanes`); a `lanes` tile without `facet` defaults to
 110 per lane.
 
+A `table` tile is sortable by any column and searchable: the search icon in its header opens a
+small input that keeps the rows where every word typed appears in one of the shown columns. Both
+work on the rows already loaded and need no configuration.
+
 The dashboard itself takes `title`, `description`, `date_range`, `filters` and `tiles`.
 `axial check` rejects any other key, on the dashboard, in `date_range`, on a filter or on a
 tile (for example `reduce` on a `line` tile, or a misspelt `height`).

@@ -258,6 +258,23 @@ td .badge, .card-head .badge { margin-left: 8px; }
 .time.slow { color: var(--amber-fg); }
 .slow-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--amber-fg); margin-right: 6px; vertical-align: 1px; }
 .reveal { opacity: 0; }
+/* A table tile's search: an icon in the header that opens into a small input in place. */
+.table-search {
+  display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 0 0 8px;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text-3);
+  animation: search-open 140ms ease-out;
+}
+.table-search:focus-within { border-color: var(--border-strong); color: var(--text-2); }
+.table-search > svg { width: 13px; height: 13px; flex: none; }
+.table-search input {
+  width: 160px; min-width: 0; height: 24px; padding: 0; border: 0; outline: 0; background: transparent;
+  color: var(--text-1); font: inherit; font-size: 12.5px;
+}
+.table-search input::-webkit-search-cancel-button { display: none; }
+.table-search .icon-btn.sm { width: 24px; height: 24px; }
+.table-search .icon-btn.sm svg { width: 12px; height: 12px; }
+@keyframes search-open { from { opacity: 0; transform: scaleX(0.6); transform-origin: right; } }
+@media (max-width: 640px) { .table-search input { width: 110px; } }
 .tile:hover .reveal, .tile:focus-within .reveal { opacity: 1; }
 @media (hover: none) { .reveal { opacity: 1; } }
 
@@ -434,6 +451,7 @@ html[data-printing] .topnav,
 html[data-printing] .toolbar,
 html[data-printing] .tile-meta .time,
 html[data-printing] .tile-meta .icon-btn,
+html[data-printing] .tile-meta .table-search,
 html[data-printing] .drawer-backdrop { display: none !important; }
 html[data-printing] .print-only { display: block; }
 html[data-printing] .page { width: 1030px; max-width: none; margin: 0; padding: 0; }
