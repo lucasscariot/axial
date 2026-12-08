@@ -126,12 +126,17 @@ def test_dockerfile_engine_pin_must_satisfy_the_engine_range(repo):
     def issues():
         return [(i.level, i.message) for i in run_checks(Registry(load_config(repo, environ={})))]
 
-    dockerfile.write_text("FROM python:3.13-slim\nARG AXIAL_REF=v0.2.0\n")
+    pinned = "ARG AXIAL_SHA256=" + "0" * 64 + "\n"
+    dockerfile.write_text("FROM python:3.13-slim\nARG AXIAL_REF=v0.2.0\n" + pinned)
     assert issues() == []
-    dockerfile.write_text("ARG AXIAL_REF=v99.1.0\n")
+    dockerfile.write_text("FROM python:3.13-slim\nARG AXIAL_REF=v0.2.0\nARG AXIAL_SHA256=\n")
+    assert issues() == [("warning", "the image downloads engine v0.2.0 without checking its SHA-256; add "
+                         "`ARG AXIAL_SHA256=<digest>` and verify it as the `axial init` template does "
+                         "(`axial guide deploy`)")]
+    dockerfile.write_text("ARG AXIAL_REF=v99.1.0\n" + pinned)
     assert issues() == [("error", "AXIAL_REF=v99.1.0 is outside engine '>=0.1,<99' in axial.yaml; "
                          "change one so the image and local runs use compatible engines")]
-    dockerfile.write_text("ARG AXIAL_REF=d7e231cb1bbacf4257c22549bd20757dd42e3e64\n")
+    dockerfile.write_text("ARG AXIAL_REF=d7e231cb1bbacf4257c22549bd20757dd42e3e64\n" + pinned)
     (level, message), = issues()
     assert level == "warning" and "is not a release tag" in message
     dockerfile.write_text("FROM scratch\n")

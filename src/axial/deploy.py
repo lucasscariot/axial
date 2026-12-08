@@ -146,7 +146,11 @@ def deploy(cfg: Config, *, account: str | None = None, skip_build: bool = False,
             gcloud("builds", "submit", ".", f"--tag={image}", "--ignore-file=.dockerignore",
                    f"--region={t.region}", "--default-buckets-behavior=regional-user-owned-bucket")
 
-        env = [f"AXIAL_APP_REVISION={revision}", *(["AXIAL_SERVER_TRUST_IAP_USER=true"] if t.record_viewers else [])]
+        env = [f"AXIAL_APP_REVISION={revision}"]
+        if t.record_viewers:
+            # the audience IAP signs its header for when it is enabled on the Cloud Run service itself
+            env += ["AXIAL_SERVER_TRUST_IAP_USER=true",
+                    f"AXIAL_SERVER_IAP_AUDIENCE=/projects/{number}/locations/{t.region}/services/{t.service}"]
         gcloud("run", "deploy", t.service, f"--image={image}", f"--region={t.region}",
                f"--service-account={t.service_account}", "--iap", "--no-allow-unauthenticated", "--ingress=all",
                "--cpu=1", "--memory=512Mi", "--min=0", "--max=1", "--max-instances=1", "--concurrency=20",
