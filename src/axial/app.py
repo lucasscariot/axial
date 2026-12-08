@@ -6,30 +6,34 @@ import asyncio
 import contextlib
 import datetime as dt
 import json
-import re
+import logging
 import time
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from .checks import run_checks
-from .config import Config, engine_version
+from .config import Config, ConfigError, engine_version
 from .executor import Executor, QueryError, QueryTimeout, git_revision
 from .fixtures import fixture_rows, returns_one_row, time_series
+from .iap import IAP_JWT_HEADER, IapError, IapVerifier, iap_email
 from .registry import ParamError, Registry, normalize_params, resolve_params
 from .store import HistoryStore, open_store
 from .usage import job_detail, query_runs, summarize
 
 WEB_DIST = Path(__file__).parent / "web_dist"
 # Set by Identity-Aware Proxy on every request it lets through, as
-# `accounts.google.com:user@example.com`. Read only when server.trust_iap_user is on.
+# `accounts.google.com:user@example.com`. Unsigned: read only with
+# server.insecure_trust_unsigned_iap_header, for local development.
 IAP_USER_HEADER = "x-goog-authenticated-user-email"
-EMAIL = re.compile(r"^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$")
-MAX_EMAIL = 254
+# Startup and liveness probes reach the container directly, without IAP's headers.
+IAP_EXEMPT_PATHS = frozenset({"/api/health"})
+log = logging.getLogger("axial.iap")
 
 
 class DatasetRequest(BaseModel):
@@ -41,10 +45,21 @@ class DatasetRequest(BaseModel):
 
 def iap_user(value: str | None) -> str | None:
     """The lowercased email in an IAP identity header, or None for anything else."""
-    if not value or len(value) > 2 * MAX_EMAIL:
+    return iap_email(value)
+
+
+def iap_identity(cfg: Config) -> IapVerifier | str | None:
+    """How requests are attributed: a verifier, "unsigned" (local development), or None (off)."""
+    if not cfg.trust_iap_user:
         return None
-    email = value.rpartition(":")[2].strip().lower()  # drop the accounts.google.com: namespace
-    return email if len(email) <= MAX_EMAIL and EMAIL.match(email) else None
+    if cfg.insecure_trust_unsigned_iap_header:
+        return "unsigned"
+    if not cfg.iap_audience:
+        raise ConfigError("server.trust_iap_user needs server.iap_audience (AXIAL_SERVER_IAP_AUDIENCE), the "
+                          "audience of IAP's signed header, such as "
+                          "/projects/PROJECT_NUMBER/locations/REGION/services/SERVICE for IAP on Cloud Run. "
+                          "See `axial guide config`.")
+    return IapVerifier(cfg.iap_audience)
 
 
 def _day_bounds(start: str | None, end: str | None) -> tuple[float, float]:
@@ -56,8 +71,11 @@ def _day_bounds(start: str | None, end: str | None) -> tuple[float, float]:
     return to_ts(s), to_ts(e)
 
 
-def create_app(cfg: Config, *, mode: str = "live", warehouse=None, store: HistoryStore | None = None) -> FastAPI:
+def create_app(cfg: Config, *, mode: str = "live", warehouse=None, store: HistoryStore | None = None,
+               iap: IapVerifier | str | None = None) -> FastAPI:
     assert mode in ("live", "fixture")
+    if iap is None:
+        iap = iap_identity(cfg)
     registry = Registry(cfg)
     state: dict[str, Any] = {"executor": None}
     owned_store = None
@@ -85,6 +103,29 @@ def create_app(cfg: Config, *, mode: str = "live", warehouse=None, store: Histor
     app = FastAPI(title="axial", lifespan=lifespan)
     app.state.registry = registry
     app.state.executor = state["executor"]
+
+    if isinstance(iap, IapVerifier):
+        verifier = iap
+
+        @app.middleware("http")
+        async def require_iap(request: Request, call_next):
+            # Fail closed: with trust_iap_user on, only requests IAP signed for this service
+            # get through, so nothing that bypasses IAP can claim to be someone else.
+            if request.url.path in IAP_EXEMPT_PATHS:
+                return await call_next(request)
+            try:
+                request.state.iap_user = await run_in_threadpool(verifier.verify, request.headers.get(IAP_JWT_HEADER))
+            except IapError as e:
+                log.warning("refused %s %s: %s", request.method, request.url.path, e)
+                return JSONResponse({"detail": "this service only accepts requests through Identity-Aware Proxy"},
+                                    status_code=401)
+            return await call_next(request)
+    elif iap == "unsigned":
+
+        @app.middleware("http")
+        async def unsigned_iap_user(request: Request, call_next):
+            request.state.iap_user = iap_user(request.headers.get(IAP_USER_HEADER))
+            return await call_next(request)
 
     def ex() -> Executor:
         if state["executor"] is None:
@@ -171,7 +212,7 @@ def create_app(cfg: Config, *, mode: str = "live", warehouse=None, store: Histor
                     "sql_hash": q.sql_hash, "app_ms": (time.perf_counter() - t0) * 1000, "params": json.loads(normalize_params(values))}
 
         try:
-            user = iap_user(request.headers.get(IAP_USER_HEADER)) if cfg.trust_iap_user else None
+            user = getattr(request.state, "iap_user", None)
             served = await ex().run(q, values, dashboard_id=d.id, bypass_cache=req.bypass_cache, user_email=user)
         except QueryTimeout as e:
             raise HTTPException(504, {"message": str(e), "job_id": e.job_id, "request_id": e.request_id}) from None

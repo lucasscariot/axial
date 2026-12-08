@@ -446,6 +446,7 @@ def check_snippets(cfg: Config) -> list[Issue]:
 
 
 ENGINE_PIN = re.compile(r"^ARG AXIAL_REF=(\S+)", re.M)
+ENGINE_SHA256 = re.compile(r"^ARG AXIAL_SHA256=[0-9a-f]{64}\s*$", re.M)
 
 
 def check_engine_pin(cfg: Config) -> list[Issue]:
@@ -457,17 +458,22 @@ def check_engine_pin(cfg: Config) -> list[Issue]:
     if not found:
         return []
     ref = found.group(1)
+    out = []
+    if not ENGINE_SHA256.search(path.read_text()):
+        out.append(Issue("warning", "Dockerfile", f"the image downloads engine {ref} without checking its "
+                         "SHA-256; add `ARG AXIAL_SHA256=<digest>` and verify it as the `axial init` "
+                         "template does (`axial guide deploy`)"))
     try:
         release = Version(ref.removeprefix("v"))
     except InvalidVersion:
-        return [Issue("warning", "Dockerfile", f"AXIAL_REF={ref} is not a release tag, so it cannot be checked "
-                      f"against engine {cfg.engine!r}; pin a release such as v{engine_version()}")]
+        return out + [Issue("warning", "Dockerfile", f"AXIAL_REF={ref} is not a release tag, so it cannot be "
+                            f"checked against engine {cfg.engine!r}; pin a release such as v{engine_version()}")]
     try:
         if release in SpecifierSet(cfg.engine):
-            return []
+            return out
     except InvalidSpecifier:
-        return []  # load_config reports it
-    return [Issue("error", "Dockerfile", f"AXIAL_REF={ref} is outside engine {cfg.engine!r} in axial.yaml; "
+        return out  # load_config reports it
+    return out + [Issue("error", "Dockerfile", f"AXIAL_REF={ref} is outside engine {cfg.engine!r} in axial.yaml; "
                   "change one so the image and local runs use compatible engines")]
 
 

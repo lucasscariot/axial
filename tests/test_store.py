@@ -239,3 +239,37 @@ def test_missing_driver_says_how_to_install_it(monkeypatch):
     monkeypatch.setitem(sys.modules, "psycopg", None)
     with pytest.raises(ConfigError, match=r"axial\[postgres\]"):
         store_mod.PostgresStore("host=localhost")
+
+
+def test_remote_postgres_requires_verified_tls_unless_the_url_says_otherwise(monkeypatch, tmp_path):
+    pytest.importorskip("psycopg")
+    from psycopg.conninfo import conninfo_to_dict
+
+    for name in ("PGHOST", "PGHOSTADDR", "PGSSLMODE", "PGSSLROOTCERT"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))  # no ~/.postgresql/root.crt
+
+    def ssl(url):
+        params = conninfo_to_dict(postgres_conninfo(url)[0])
+        return params.get("sslmode"), params.get("sslrootcert")
+
+    assert ssl("postgresql://app@db.example.com/hist") == ("verify-full", "system")
+    assert ssl("host=10.0.0.5 dbname=hist") == ("verify-full", "system")
+    assert ssl("host=localhost,db.example.com dbname=hist") == ("verify-full", "system")
+    assert ssl("hostaddr=10.0.0.5 dbname=hist") == ("verify-full", "system")
+    assert ssl("postgresql://app@db.example.com/hist?sslrootcert=/ca.pem") == ("verify-full", "/ca.pem")
+    # the connection string or PGSSLMODE decides when it says anything
+    assert ssl("postgresql://app@db.example.com/hist?sslmode=require") == ("require", None)
+    assert ssl("host=db.example.com sslmode=disable") == ("disable", None)
+    # unix sockets (Cloud SQL) and loopback carry no traffic off the machine
+    assert ssl("host=/cloudsql/proj:europe-west1:hist dbname=axial") == (None, None)
+    assert ssl("postgresql://app@localhost:5432/hist") == (None, None)
+    assert ssl("host=127.0.0.1 dbname=hist") == (None, None)
+    assert ssl("dbname=hist") == (None, None)
+    monkeypatch.setenv("PGHOST", "db.example.com")
+    assert ssl("dbname=hist") == ("verify-full", "system")
+    (tmp_path / ".postgresql").mkdir()
+    (tmp_path / ".postgresql" / "root.crt").write_text("")
+    assert ssl("dbname=hist") == ("verify-full", None)  # libpq's own default CA file
+    monkeypatch.setenv("PGSSLMODE", "verify-ca")
+    assert ssl("dbname=hist") == (None, None)

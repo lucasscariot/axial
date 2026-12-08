@@ -13,6 +13,8 @@ import yaml
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import Version
 
+from .iap import AUDIENCE as IAP_AUDIENCE
+
 CONFIG_FILE = "axial.yaml"
 SCHEMA_VERSION = 2
 SECTIONS = ("bigquery", "duckdb", "billing", "execution", "display", "server", "storage", "deploy")
@@ -25,7 +27,7 @@ SECTION_KEYS = {
     "billing": {"mode", "price_per_tib_usd"},
     "execution": {"default_cache_ttl_seconds", "max_concurrent_jobs", "row_cap", "reconcile_interval_seconds"},
     "display": {"title", "locale", "currency", "brand_color", "logo", "slow_tile_ms"},
-    "server": {"port", "trust_iap_user"},
+    "server": {"port", "trust_iap_user", "iap_audience", "insecure_trust_unsigned_iap_header"},
     "storage": {"backend", "path", "url", "pool_size"},
     "deploy": {"service", "region", "project", "viewers", "record_viewers"},
 }
@@ -33,7 +35,7 @@ WAREHOUSES = ("bigquery", "duckdb")
 STORAGE_BACKENDS = ("sqlite", "postgres")
 # Used verbatim rather than parsed as YAML: a connection string may hold a password, and a
 # YAML parse error would quote it.
-RAW_ENV = {("storage", "url")}
+RAW_ENV = {("storage", "url"), ("server", "iap_audience")}
 ENV_PREFIX = "AXIAL_"
 HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 VIEWER_KINDS = ("user", "group", "domain", "serviceAccount")
@@ -78,6 +80,10 @@ class Config:
     slow_tile_ms: int = 3000
     port: int = 8765
     trust_iap_user: bool = False  # record the IAP-signed-in user on each request
+    # the `aud` of IAP's signed header; requests that do not carry a valid one are refused
+    iap_audience: str | None = None
+    # local development only: take the email from the unsigned header without verifying it
+    insecure_trust_unsigned_iap_header: bool = False
     storage_backend: str = "sqlite"
     history_path: Path = Path(".axial/history.sqlite3")
     storage_url: str | None = field(default=None, repr=False)  # may hold a password; never displayed
@@ -289,6 +295,8 @@ def load_config(start: Path | None = None, *, environ: dict[str, str] | None = N
         slow_tile_ms=num(disp, "slow_tile_ms", 3000, int),
         port=num(server, "port", 8765, int),
         trust_iap_user=server.get("trust_iap_user", False),
+        iap_audience=str(server["iap_audience"]) if server.get("iap_audience") else None,
+        insecure_trust_unsigned_iap_header=server.get("insecure_trust_unsigned_iap_header", False),
         storage_backend=storage.get("backend", "sqlite"),
         history_path=root / storage.get("path", ".axial/history.sqlite3"),
         storage_url=str(storage["url"]) if storage.get("url") else None,
@@ -314,6 +322,19 @@ def load_config(start: Path | None = None, *, environ: dict[str, str] | None = N
             raise ConfigError("display.logo must be inside the project")
     if not isinstance(cfg.trust_iap_user, bool):
         raise ConfigError(f"server.trust_iap_user must be true or false, got {cfg.trust_iap_user!r}")
+    if not isinstance(cfg.insecure_trust_unsigned_iap_header, bool):
+        raise ConfigError("server.insecure_trust_unsigned_iap_header must be true or false, "
+                          f"got {cfg.insecure_trust_unsigned_iap_header!r}")
+    if cfg.iap_audience is not None:
+        if not IAP_AUDIENCE.match(cfg.iap_audience):
+            raise ConfigError(f"server.iap_audience {cfg.iap_audience!r} is not an IAP audience. Use "
+                              "/projects/PROJECT_NUMBER/locations/REGION/services/SERVICE (Cloud Run), "
+                              "/projects/PROJECT_NUMBER/global/backendServices/SERVICE_ID (load balancer) "
+                              "or /projects/PROJECT_NUMBER/apps/PROJECT_ID (App Engine)")
+        if cfg.insecure_trust_unsigned_iap_header:
+            raise ConfigError("server.iap_audience and server.insecure_trust_unsigned_iap_header contradict "
+                              "each other: set the audience to verify IAP's signed header, or turn on the "
+                              "insecure setting for local development only")
     if not isinstance(cfg.deploy_record_viewers, bool):
         raise ConfigError(f"deploy.record_viewers must be true or false, got {cfg.deploy_record_viewers!r}")
     if cfg.storage_backend not in STORAGE_BACKENDS:

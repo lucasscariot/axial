@@ -110,7 +110,12 @@ def test_deploy_reuses_what_exists_and_can_skip_the_build(project):
     assert not gcloud.ran("builds", "submit")
     assert all("--account=me@example.com" in c for c in gcloud.commands if c[0] == "gcloud")
     run, = gcloud.ran("run", "deploy")
-    assert "--set-env-vars=AXIAL_APP_REVISION=abc123,AXIAL_SERVER_TRUST_IAP_USER=true" in run
+    assert ("--set-env-vars=AXIAL_APP_REVISION=abc123,AXIAL_SERVER_TRUST_IAP_USER=true,"
+            "AXIAL_SERVER_IAP_AUDIENCE=/projects/42/locations/europe-west2/services/ops-dashboards") in run
+    # the audience deploy sets is one the engine accepts
+    flag = next(a for a in run if a.startswith("--set-env-vars="))
+    env = dict(kv.split("=", 1) for kv in flag.removeprefix("--set-env-vars=").split(","))
+    assert load_config(project, environ=env).iap_audience == "/projects/42/locations/europe-west2/services/ops-dashboards"
 
 
 def test_deploy_refuses_a_dirty_tree_and_incomplete_config(project, repo):

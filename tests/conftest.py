@@ -14,6 +14,15 @@ from axial.config import load_config
 from axial.store import PostgresStore, SQLiteStore
 
 PROJECT = Path(__file__).resolve().parent / "project"
+ENGINE_SHA256 = "ab" * 32  # what `axial init` pins in tests instead of downloading the archive
+
+
+@pytest.fixture(autouse=True)
+def offline_engine_archive(monkeypatch):
+    """`axial init` downloads the engine archive to pin its checksum; tests stay offline."""
+    import axial.cli
+
+    monkeypatch.setattr(axial.cli, "_engine_archive_sha256", lambda ref: ENGINE_SHA256)
 
 
 class FakeWarehouse:

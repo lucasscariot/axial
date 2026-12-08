@@ -74,6 +74,10 @@ jobs:
           uv run axial init /tmp/demo --billing-project demo-project --location EU
           sed -i "s/^ARG AXIAL_REF=.*/ARG AXIAL_REF=$AXIAL_REF/" /tmp/demo/Dockerfile
           grep -q "^ARG AXIAL_REF=$AXIAL_REF$" /tmp/demo/Dockerfile
+          # the image verifies the archive it downloads, so pin this commit's checksum too
+          sha=$(curl -fsSL --retry 3 "https://github.com/lucasscariot/axial/archive/$AXIAL_REF.tar.gz" | sha256sum | cut -d' ' -f1)
+          sed -i "s/^ARG AXIAL_SHA256=.*/ARG AXIAL_SHA256=$sha/" /tmp/demo/Dockerfile
+          grep -Eq "^ARG AXIAL_SHA256=[0-9a-f]{64}$" /tmp/demo/Dockerfile
       - name: Move the example query's filter into a snippet
         working-directory: /tmp/demo
         run: |
