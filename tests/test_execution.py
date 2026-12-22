@@ -289,7 +289,8 @@ def test_iap_header_is_ignored_unless_trusted(client, store):
 
 
 def test_each_request_records_its_own_user(cfg, wh, store):
-    cfg.trust_iap_user = True
+    # attribution itself; tests/test_iap.py covers verifying IAP's signed header
+    cfg.trust_iap_user, cfg.insecure_trust_unsigned_iap_header = True, True
     with TestClient(create_app(cfg, mode="live", warehouse=wh, store=store)) as c:
         first = as_user(c, "accounts.google.com:Alice@Example.com")
         cached = as_user(c, "accounts.google.com:bob@example.com")  # served from alice's result
@@ -321,7 +322,7 @@ def test_each_request_records_its_own_user(cfg, wh, store):
     "accounts.google.com:" + "a" * 250 + "@example.com", "x" * 5000, "accounts.google.com:élodie@example.com",
 ])
 def test_malformed_iap_headers_record_no_user_and_never_fail(cfg, wh, store, header):
-    cfg.trust_iap_user = True
+    cfg.trust_iap_user, cfg.insecure_trust_unsigned_iap_header = True, True
     with TestClient(create_app(cfg, mode="live", warehouse=wh, store=store)) as c:
         r = c.post("/api/datasets", headers={"X-Goog-Authenticated-User-Email": header.encode()},
                    json={"dashboard_id": "booking_ops", "query_id": "bookings_daily", "filters": FILTERS})

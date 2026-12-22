@@ -7,6 +7,8 @@ from click.testing import CliRunner
 from axial.cli import _engine_range, main
 from axial.config import engine_version, load_config
 
+from .conftest import ENGINE_SHA256
+
 
 def test_check(repo, monkeypatch):
     monkeypatch.chdir(repo)
@@ -40,6 +42,7 @@ def test_init_creates_a_project_that_checks_clean(tmp_path, monkeypatch):
     assert not (target / "github").exists()
     dockerfile = (target / "Dockerfile").read_text()
     assert f"ARG AXIAL_REF=v{engine_version()}\n" in dockerfile and "__" not in dockerfile
+    assert f"ARG AXIAL_SHA256={ENGINE_SHA256}\n" in dockerfile and "sha256sum -c -" in dockerfile
     assert 'CMD ["axial", "serve"]' in dockerfile and "USER axial" in dockerfile
     # an allowlist: everything is ignored except what `axial serve` reads
     patterns = [line for line in (target / ".dockerignore").read_text().splitlines()
@@ -179,3 +182,46 @@ def test_up_still_binds_localhost(repo, monkeypatch, served):
     r = CliRunner().invoke(main, ["up", "--fixture", "--no-open"])
     assert r.exit_code == 0, r.output
     assert served[-1].host == "127.0.0.1" and served[-1].port != 8080
+
+
+def test_init_pins_the_engine_archive_checksum(tmp_path, monkeypatch):
+    import hashlib
+
+    import requests
+
+    import axial.cli
+
+    monkeypatch.undo()  # the real download, against a fake GitHub
+    archive = [b"engine source ", b"archive"]
+    opened = []
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def raise_for_status(self):
+            pass
+
+        def iter_content(self, size):
+            return iter(archive)
+
+    def get(url, stream, timeout):
+        opened.append(url)
+        return Response()
+
+    monkeypatch.setattr(requests, "get", get)
+    assert axial.cli._engine_archive_sha256("v1.2.3") == hashlib.sha256(b"".join(archive)).hexdigest()
+    assert opened == ["https://github.com/lucasscariot/axial/archive/v1.2.3.tar.gz"]
+
+    def offline(url, stream, timeout):
+        raise requests.ConnectionError("no network")
+
+    monkeypatch.setattr(requests, "get", offline)
+    target = tmp_path / "offline"
+    r = CliRunner().invoke(main, ["init", str(target)])
+    assert r.exit_code == 0 and "could not download" in r.output
+    # left empty, so the image build stops instead of installing an unverified engine
+    assert "ARG AXIAL_SHA256=\n" in (target / "Dockerfile").read_text()

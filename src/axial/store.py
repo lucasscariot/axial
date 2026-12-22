@@ -273,11 +273,42 @@ DRIVER_HINT = ("storage.backend: postgres needs the psycopg package: uv tool ins
                "or pip install 'axial[postgres]'")
 
 
+LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+TLS_HINT = ("Axial verifies the server's TLS certificate for a remote host unless storage.url sets "
+            "sslmode: give sslrootcert=/path/to/server-ca.pem for a private CA such as Cloud SQL's, "
+            "or see `axial guide config`")
+
+
+def _remote_tcp(params: dict) -> bool:
+    """True when libpq would reach a host other than this machine over TCP."""
+    names = ",".join(str(v) for v in (params.get("host") or os.environ.get("PGHOST"),
+                                      params.get("hostaddr") or os.environ.get("PGHOSTADDR")) if v)
+    # no host at all means libpq's default unix socket; a leading / or @ is a socket directory
+    return any(h and not h.startswith(("/", "@")) and h.lower() not in LOOPBACK_HOSTS
+               for h in (n.strip() for n in names.split(",")))
+
+
+def _tls_defaults(params: dict) -> dict:
+    """Require a verified TLS connection to a remote host unless the connection string says otherwise.
+
+    libpq's own default, sslmode=prefer, silently falls back to plaintext and never checks the
+    server's certificate. Unix sockets (Cloud SQL's /cloudsql/...) and loopback are left alone.
+    """
+    if "sslmode" in params or os.environ.get("PGSSLMODE") or not _remote_tcp(params):
+        return {}
+    out = {"sslmode": "verify-full"}
+    if ("sslrootcert" not in params and not os.environ.get("PGSSLROOTCERT")
+            and not (Path.home() / ".postgresql" / "root.crt").exists()):
+        out["sslrootcert"] = "system"  # the OS trust store (libpq 16+)
+    return out
+
+
 def postgres_conninfo(url: str | None) -> tuple[str, str]:
     """The connection string to use and a description of it that never includes the password.
 
     `url` is a postgresql:// URL or libpq key=value pairs; anything it leaves out comes from
-    the standard PG* environment variables (PGHOST, PGUSER, PGPASSWORD, ...).
+    the standard PG* environment variables (PGHOST, PGUSER, PGPASSWORD, ...). A remote TCP
+    host gets sslmode=verify-full unless the string or PGSSLMODE sets sslmode.
     """
     try:
         import psycopg
@@ -294,6 +325,7 @@ def postgres_conninfo(url: str | None) -> tuple[str, str]:
         params["connect_timeout"] = 10
     if "application_name" not in params and "PGAPPNAME" not in os.environ:
         params["application_name"] = "axial"
+    params.update(_tls_defaults(params))
     get = lambda k, env, default="": str(params.get(k) or os.environ.get(env) or default)  # noqa: E731
     user = get("user", "PGUSER")
     where = get("host", "PGHOST", "localhost")
@@ -328,7 +360,8 @@ class PostgresStore(_SQLStore):
             # libpq does not quote passwords in its messages; make sure of it.
             for secret in {conninfo_to_dict(conninfo).get("password"), os.environ.get("PGPASSWORD")} - {None, ""}:
                 reason = reason.replace(str(secret), "***")
-            raise ConfigError(f"cannot open the history database ({self.label}): {reason}") from None
+            hint = f". {TLS_HINT}" if _tls_defaults(conninfo_to_dict(url or "")) else ""
+            raise ConfigError(f"cannot open the history database ({self.label}): {reason}{hint}") from None
         self._pool = ConnectionPool(
             conninfo, min_size=1, max_size=max(1, pool_size), open=True, name="axial-history",
             kwargs={"autocommit": True, "row_factory": dict_row}, check=ConnectionPool.check_connection,

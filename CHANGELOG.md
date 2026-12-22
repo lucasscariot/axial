@@ -21,6 +21,19 @@ is 0.x, a minor bump (0.1 → 0.2) may need project changes. Each release lists 
   The config format stays at version **2**: a file that used only documented keys loads as
   before.
 
+- `server.trust_iap_user` now verifies IAP's signed `X-Goog-IAP-JWT-Assertion` header
+  (ES256, Google's IAP keys, issuer and audience) and takes the viewer's email from it. It
+  needs the new `server.iap_audience` key, and it fails closed: every request except
+  `/api/health` without a valid assertion gets `401`. The unsigned
+  `X-Goog-Authenticated-User-Email` header is no longer trusted, because anything that
+  reached the service around IAP could set it. `insecure_trust_unsigned_iap_header` keeps
+  the old behaviour for local development only. Both keys are optional, so the config format
+  stays at version **2**.
+- PostgreSQL history to a remote TCP host defaults to `sslmode=verify-full` (with the system
+  trust store unless a CA is given) when the connection string and `PGSSLMODE` leave
+  `sslmode` unset. libpq's default, `prefer`, fell back to plaintext and checked no
+  certificate. Unix sockets, including Cloud SQL's, and loopback are unchanged.
+
 ### Features
 
 - Line and bar tiles for time-series review. An `x` column of type `TIMESTAMP` or `DATETIME`
@@ -83,6 +96,9 @@ is 0.x, a minor bump (0.1 → 0.2) may need project changes. Each release lists 
 
 ### Bug Fixes
 
+- The project template's `Dockerfile` verifies the engine archive against `AXIAL_SHA256`,
+  which `axial init` records, so a moved release tag or tampered download fails the build.
+  `axial check` warns when a project's Dockerfile has no checksum.
 - Line and bar charts with a `duration` axis step by whole time units (30 s, 5 min, 2 h, 1 day)
   instead of splits such as 3m 20s. A line value with nulls on both sides is drawn as a dot;
   it used to disappear.
@@ -109,6 +125,15 @@ and unset any `AXIAL_<SECTION>_<KEY>` variable that names no setting. Rename `.y
 correct fixtures whose columns or types differ from the query's `columns`. If
 `axial agents sync --check` fails on a hand-written file, run `axial agents sync --force` to
 replace it, or move its content to `CONTEXT.md` first.
+
+**Upgrade notes for signed-in users:** if `trust_iap_user` is on, set `server.iap_audience`
+(`AXIAL_SERVER_IAP_AUDIENCE`) to the audience IAP signs for, or redeploy with `axial deploy`
+and `deploy.record_viewers: true`, which sets it. Without it the engine refuses to start.
+Anything that calls the service around IAP is now refused. If remote PostgreSQL history
+stops connecting, add `sslrootcert=` with the server's CA to `AXIAL_STORAGE_URL`, or set
+`sslmode` explicitly (`axial guide config`). To verify the engine download in an existing
+project, add `ARG AXIAL_SHA256=<digest>` and the `sha256sum -c` check from a newly
+initialised project's `Dockerfile`.
 
 **Upgrade notes for hosting:** nothing is required. `axial init` does not rewrite an existing
 project, so to adopt the new files, run `axial init` in an empty directory and copy its

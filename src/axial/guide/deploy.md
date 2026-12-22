@@ -70,9 +70,13 @@ docker run --rm -p 8080:8080 my-dashboards axial serve --fixture   # try it loca
 ```
 
 - The image installs the axial version in `AXIAL_REF` (the engine release that created the
-  project) with its locked dependencies, from the GitHub source archive. Pass
-  `--build-arg AXIAL_REF=v0.3.0` or a commit SHA to change it; keep it inside the
-  project's `engine:` range. The build fails if that ref does not install an `axial` command.
+  project) with its locked dependencies, from the GitHub source archive. `AXIAL_SHA256` is
+  that archive's SHA-256, which `axial init` records; the build fails if the download does
+  not match, so a moved tag or a tampered archive cannot reach the image. To change the
+  engine, update both (`curl -fsSL https://github.com/lucasscariot/axial/archive/v0.3.0.tar.gz
+  | sha256sum`), or pass both as `--build-arg`; keep the ref inside the project's `engine:`
+  range. `axial check` warns when the Dockerfile has no checksum. The build fails if that ref
+  does not install an `axial` command.
 - `APP_REVISION` sets `AXIAL_APP_REVISION`, which Axial records as each job's project
   commit. The image has no `.git`, so without it the commit is blank.
 - `.dockerignore` is an allowlist: only `axial.yaml`, `dashboards/*.yaml`,
@@ -142,9 +146,12 @@ and add `--extra postgres` to the `uv sync` line in the Dockerfile.
 
 ## Who ran what
 
-Behind IAP, set `AXIAL_SERVER_TRUST_IAP_USER=true` to record the signed-in user's email on
-each request and show it in Query usage and Inspect. See "Signed-in users" in
-`axial guide config` for what that does and does not guarantee.
+Behind IAP, set `AXIAL_SERVER_TRUST_IAP_USER=true` and `AXIAL_SERVER_IAP_AUDIENCE` to record
+the signed-in user's email on each request and show it in Query usage and Inspect.
+`deploy.record_viewers: true` sets both, with the audience of IAP on the Cloud Run service
+(`/projects/PROJECT_NUMBER/locations/REGION/services/SERVICE`). Axial then refuses every
+request, other than `/api/health`, that does not carry a valid IAP signature. See "Signed-in
+users" in `axial guide config`.
 
 The background reconciler that records final stats for jobs the dashboard stopped waiting
 for only advances while the instance has CPU. With default request-based billing, CPU is

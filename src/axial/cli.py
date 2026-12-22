@@ -21,10 +21,28 @@ from .config import CONFIG_FILE, Config, ConfigError, engine_version, load_confi
 from .registry import DateRange, ParamError, Registry, normalize_params, resolve_params
 
 TEMPLATE_DIR = Path(__file__).parent / "template" / "project"
+ENGINE_ARCHIVE = "https://github.com/lucasscariot/axial/archive/{ref}.tar.gz"  # what the Dockerfile installs
 GUIDE_DIR = Path(__file__).parent / "guide"
 PORT_SEARCH = 20
 # the template stores its dotfiles under plain names; init writes them back under their real ones
 TEMPLATE_RENAMES = {"gitignore.txt": ".gitignore", "dockerignore.txt": ".dockerignore", "github": ".github"}
+
+
+def _engine_archive_sha256(ref: str) -> str | None:
+    """SHA-256 of the engine's GitHub source archive at ref, which the project Dockerfile pins."""
+    import hashlib
+
+    import requests  # certifi's CA bundle, unlike urllib on some Python builds
+
+    try:
+        with requests.get(ENGINE_ARCHIVE.format(ref=ref), stream=True, timeout=30) as r:
+            r.raise_for_status()
+            digest = hashlib.sha256()
+            for chunk in r.iter_content(1 << 16):
+                digest.update(chunk)
+            return digest.hexdigest()
+    except requests.RequestException:
+        return None
 
 
 def _template_target(relative: Path) -> Path:
@@ -210,7 +228,13 @@ def init(directory: Path, billing_project, location, duckdb_path):
                 text = _duckdb_config(text, duckdb_path)
             dst.write_text(text)
         elif src.name == "Dockerfile":
-            dst.write_text(src.read_text().replace("__AXIAL_REF__", f"v{engine_version()}"))
+            ref = f"v{engine_version()}"
+            digest = _engine_archive_sha256(ref)
+            if digest is None:
+                click.secho(f"could not download the {ref} engine archive to pin its checksum; set AXIAL_SHA256 "
+                            f"in the Dockerfile to the output of `curl -fsSL {ENGINE_ARCHIVE.format(ref=ref)} "
+                            "| sha256sum`", fg="yellow", err=True)
+            dst.write_text(src.read_text().replace("__AXIAL_REF__", ref).replace("__AXIAL_SHA256__", digest or ""))
         else:
             shutil.copyfile(src, dst)
     for d in ("queries", "dashboards"):
@@ -288,6 +312,9 @@ def serve(fixture, host, port):
             port = int(env_port)
         except ValueError:
             raise click.ClickException(f"PORT={env_port!r} is not a number") from None
+    if cfg.trust_iap_user and cfg.insecure_trust_unsigned_iap_header:
+        click.secho("server.insecure_trust_unsigned_iap_header is on: viewer emails come from an unsigned "
+                    "header anyone can set. Use it for local development only.", fg="red", err=True)
     server = _server(cfg, fixture, port or cfg.port, host=host, log_level="info")
     click.echo(f"axial {engine_version()} · {cfg.root.name} · {'fixture data' if fixture else _target(cfg)}")
     click.echo(f"serving on {host}:{server.config.port}")
