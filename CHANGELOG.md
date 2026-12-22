@@ -143,6 +143,22 @@ extra runtime file, such as a logo or a DuckDB file. If `axial check` then repor
 `AXIAL_REF` outside `engine:`, change one of the two so they agree. Add `deploy:` to
 `axial.yaml` only if you use `axial deploy`.
 
+## [0.4.0](https://github.com/lucasscariot/axial/compare/v0.3.3...v0.4.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **security:** with trust_iap_user on, server.iap_audience is required and requests that bypass IAP are refused; remote Postgres without a publicly trusted certificate needs sslrootcert or an explicit sslmode.
+
+### Features
+
+* **web:** add an expandable search to table tiles ([#36](https://github.com/lucasscariot/axial/issues/36)) ([fab1d5a](https://github.com/lucasscariot/axial/commit/fab1d5a835a7de507507e459d3b3fbfcdb199af8))
+
+
+### Bug Fixes
+
+* **security:** verify IAP assertions, enforce Postgres TLS, pin engine ([#38](https://github.com/lucasscariot/axial/issues/38)) ([d866ed8](https://github.com/lucasscariot/axial/commit/d866ed8b3ab11cb38a573582301a143015a94b26))
+
 ## [0.3.3](https://github.com/lucasscariot/axial/compare/v0.3.2...v0.3.3) (2026-11-24)
 
 
